@@ -208,8 +208,23 @@ class MainActivity : ComponentActivity() {
                         title = { Text("Importando Fake ROMs") },
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                LinearProgressIndicator(progress = { importProgress }, modifier = Modifier.fillMaxWidth())
-                                Text(importStatus, color = Color.Gray)
+                                LinearProgressIndicator(
+                                    progress = { importProgress.coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(10.dp)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(importStatus, color = Color.Gray, fontSize = 12.sp)
+                                    Text(
+                                        "${(importProgress.coerceIn(0f, 1f) * 100).toInt()}%",
+                                        color = Accent,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
                                 Text("Se recorren también las subcarpetas y los archivos ZIP.", fontSize = 12.sp)
                             }
                         },
