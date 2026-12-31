@@ -74,7 +74,7 @@ class GitHubJsonlImporter(private val context: Context) {
 
     private fun parseEntry(line: String, source: JsonlFile): Game? {
         if (line.isBlank()) return null
-        val json = JSONObject(line)
+        val json = JSONObject(line.replace("\\\\:", ":"))
         if (json.optString("type") != "file") return null
         val urls = json.optJSONArray("urls") ?: return null
         if (urls.length() == 0) return null
@@ -93,8 +93,8 @@ class GitHubJsonlImporter(private val context: Context) {
         val title = json.optString("n").ifBlank {
             safeFilename.substringBeforeLast('.', safeFilename).replace('_', ' ')
         }
-        val directory = File(context.filesDir, "fake_roms").apply { mkdirs() }
-        val target = File(directory, "${System.nanoTime()}_$safeFilename")
+        val directory = File(File(context.filesDir, "fake_roms"), system.replace(Regex("[^A-Za-z0-9._-]"), "_")).apply { mkdirs() }
+        val target = File(directory, safeFilename)
         target.writeText(downloadUrl, Charsets.UTF_8)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target).toString()
         val stableId = MessageDigest.getInstance("SHA-256")
