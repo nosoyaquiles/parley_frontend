@@ -111,7 +111,7 @@ class FakeRomImporter(private val context: Context) {
     }.getOrDefault(0)
 
     private fun cacheFakeRom(name: String, bytes: ByteArray): String {
-        val directory = File(context.cacheDir, "fake_roms").apply { mkdirs() }
+        val directory = File(context.filesDir, "fake_roms").apply { mkdirs() }
         val safeName = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val target = File(directory, "${System.nanoTime()}_$safeName")
         target.writeBytes(bytes)
