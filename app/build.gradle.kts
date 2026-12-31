@@ -8,6 +8,10 @@ plugins {
 android {
     namespace = "com.romm.arleylauncher"
     compileSdk = 35
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
     defaultConfig {
         applicationId = "com.romm.arleylauncher"
         minSdk = 26
@@ -17,6 +21,15 @@ android {
     }
     buildFeatures { compose = true }
 }
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+// Keep Java and Kotlin bytecode targets aligned for KSP.
+//}
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
