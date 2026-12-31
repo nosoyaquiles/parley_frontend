@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
             var query by remember { mutableStateOf("") }
             var selectedSystem by remember { mutableStateOf<String?>(null) }
             var selectedGame by remember { mutableStateOf<Game?>(null) }
+            var showGithubPicker by remember { mutableStateOf(false) }
 
             BackHandler(enabled = selectedSystem != null) { selectedSystem = null }
 
@@ -156,6 +157,7 @@ class MainActivity : ComponentActivity() {
                         TextButton(onClick = { startArtworkSearch() }, enabled = !mediaSearching) {
                             Text("CARÁTULAS", color = Accent)
                         }
+                        TextButton(onClick = { showGithubPicker = true }) { Text("GITHUB JSONL", color = Accent) }
                         TextButton(onClick = { pickFolder.launch(null) }) { Text("IMPORTAR", color = Accent) }
                     }
 
@@ -206,6 +208,42 @@ class MainActivity : ComponentActivity() {
                     Text(if (importing) "$importStatus · $importCurrentPath" else importMessage, color = if (importing) Accent else Color.Gray, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
+
+
+                if (showGithubPicker) {
+                    GitHubJsonlPicker(
+                        onProgress = { path, processed, total, imported ->
+                            runOnUiThread {
+                                importing = true
+                                importStatus = "JSONL ${processed}/${total} · ${imported} Fake ROMs"
+                                importCurrentPath = path
+                            }
+                        },
+                        onImported = { importedGames ->
+                            showGithubPicker = false
+                            scope.launch(Dispatchers.IO) {
+                                runCatching {
+                                    importedGames.chunked(300).forEach { dao.upsertAll(it) }
+                                }.onSuccess {
+                                    runOnUiThread {
+                                        importing = false
+                                        importCurrentPath = ""
+                                        importMessage = "GitHub: ${importedGames.size} Fake ROMs importadas o actualizadas"
+                                        refresh++
+                                        if (importedGames.isNotEmpty()) startArtworkSearch()
+                                    }
+                                }.onFailure { error ->
+                                    runOnUiThread {
+                                        importing = false
+                                        importCurrentPath = ""
+                                        importMessage = "Error al guardar: ${error.message}"
+                                    }
+                                }
+                            }
+                        },
+                        onClose = { showGithubPicker = false }
+                    )
+                }
 
                 if (mediaSearching) {
                     AlertDialog(
