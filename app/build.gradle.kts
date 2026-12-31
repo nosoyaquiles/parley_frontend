@@ -28,8 +28,6 @@ kotlin {
     }
 }
 
-// Keep Java and Kotlin bytecode targets aligned for KSP.
-//}
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
