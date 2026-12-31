@@ -26,6 +26,8 @@ import androidx.room.Room
 import coil.compose.AsyncImage
 import com.romm.arleylauncher.data.*
 import com.romm.arleylauncher.launch.ArleyBypassLauncher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 private val Bg = Color(0xFF101318)
@@ -39,22 +41,67 @@ class MainActivity : ComponentActivity() {
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         uri?.let {
             contentResolver.takePersistableUriPermission(it, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            lifecycleScopeImport(it)
+            startImport(it)
         }
     }
 
-    private fun lifecycleScopeImport(uri: Uri) {
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            val count = FakeRomImporter(this@MainActivity).importTree(uri, dao)
+    private fun startImport(uri: Uri) {
+        importing = true
+        importProgress = 0f
+        importStatus = "Preparando archivos…"
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            val count = FakeRomImporter(this@MainActivity).importTree(uri, dao) { progress ->
+                runOnUiThread {
+                    importProgress = progress.processed.toFloat() / progress.total.coerceAtLeast(1)
+                    importStatus = "Revisados ${progress.processed} de ${progress.total} · ${progress.imported} Fake ROMs"
+                }
+            }
             runOnUiThread {
+                importing = false
                 importMessage = "$count juegos importados o actualizados"
                 refresh++
             }
         }
     }
 
+    private var importing by mutableStateOf(false)
+    private var importProgress by mutableFloatStateOf(0f)
+    private var importStatus by mutableStateOf("")
     private var importMessage by mutableStateOf("Tu colección, organizada por consola")
+    private var mediaSearching by mutableStateOf(false)
+    private var mediaProgress by mutableFloatStateOf(0f)
+    private var mediaStatus by mutableStateOf("")
     private var refresh by mutableIntStateOf(0)
+
+    private fun startArtworkSearch() {
+        if (mediaSearching) return
+        mediaSearching = true
+        mediaProgress = 0f
+        mediaStatus = "Buscando carátulas…"
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            val all = dao.all()
+            var found = 0
+            val resolver = MediaArtworkResolver()
+            all.forEachIndexed { index, game ->
+                if (game.artworkUrl.isNullOrBlank()) {
+                    val artwork = resolver.resolve(game.system, game.title)
+                    if (artwork != null) {
+                        dao.updateArtwork(game.id, artwork)
+                        found++
+                    }
+                }
+                runOnUiThread {
+                    mediaProgress = (index + 1).toFloat() / all.size.coerceAtLeast(1)
+                    mediaStatus = "Revisados ${index + 1} de ${all.size} · $found carátulas encontradas"
+                }
+            }
+            runOnUiThread {
+                mediaSearching = false
+                importMessage = "$found carátulas encontradas"
+                refresh++
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,6 +148,9 @@ class MainActivity : ComponentActivity() {
                             Text("PARLEY FRONTEND", color = Accent, fontSize = 23.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
                             Text(if (selectedSystem == null) "Selecciona una consola" else selectedSystem!!, color = Color.White, fontSize = 13.sp)
                         }
+                        TextButton(onClick = { startArtworkSearch() }, enabled = !mediaSearching) {
+                            Text("CARÁTULAS", color = Accent)
+                        }
                         TextButton(onClick = { pickFolder.launch(null) }) { Text("IMPORTAR", color = Accent) }
                     }
 
@@ -122,9 +172,7 @@ class MainActivity : ComponentActivity() {
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            item(key = "favorites") {
-                                ConsoleCard("Favoritos", favoritesCount, true) { selectedSystem = FAVORITES_SYSTEM }
-                            }
+                            item(key = "favorites") { ConsoleCard("Favoritos", favoritesCount, true) { selectedSystem = FAVORITES_SYSTEM } }
                             items(systems, key = { it }) { system ->
                                 ConsoleCard(system, counts[system] ?: 0, false) { selectedSystem = system }
                             }
@@ -145,14 +193,41 @@ class MainActivity : ComponentActivity() {
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                items(games, key = { it.id }) { game ->
-                                    GameCard(game) { selectedGame = game }
-                                }
+                                items(games, key = { it.id }) { game -> GameCard(game) { selectedGame = game } }
                             }
                         }
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(importMessage, color = Color.Gray, fontSize = 11.sp)
+                }
+
+                if (importing) {
+                    AlertDialog(
+                        onDismissRequest = { },
+                        title = { Text("Importando Fake ROMs") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LinearProgressIndicator(progress = { importProgress }, modifier = Modifier.fillMaxWidth())
+                                Text(importStatus, color = Color.Gray)
+                                Text("Se recorren también las subcarpetas y los archivos ZIP.", fontSize = 12.sp)
+                            }
+                        },
+                        confirmButton = {}
+                    )
+                }
+
+                if (mediaSearching) {
+                    AlertDialog(
+                        onDismissRequest = { },
+                        title = { Text("Buscando carátulas") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LinearProgressIndicator(progress = { mediaProgress }, modifier = Modifier.fillMaxWidth())
+                                Text(mediaStatus, color = Color.Gray)
+                            }
+                        },
+                        confirmButton = {}
+                    )
                 }
 
                 selectedGame?.let { game ->
@@ -222,11 +297,7 @@ private fun GameCard(game: Game, onClick: () -> Unit) {
             contentAlignment = Alignment.Center
         ) {
             if (!game.artworkUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = game.artworkUrl,
-                    contentDescription = "Carátula de ${game.title}",
-                    modifier = Modifier.fillMaxSize()
-                )
+                AsyncImage(model = game.artworkUrl, contentDescription = "Carátula de ${game.title}", modifier = Modifier.fillMaxSize())
             } else {
                 Text(game.title.take(2).uppercase(), color = Accent, fontSize = 30.sp, fontWeight = FontWeight.Black)
             }
