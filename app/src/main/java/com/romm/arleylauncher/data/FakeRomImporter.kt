@@ -30,7 +30,7 @@ class FakeRomImporter(private val context: Context) {
         for ((file, systemPath) in files) {
             val name = file.name ?: continue
             val system = systemPath.ifBlank { "Unknown system" }
-            report(file.uri.toString())
+            report("$systemPath/$name")
             if (name.endsWith(".zip", true)) {
                 val fakeRomText = readFakeRomText(file)
                 if (fakeRomText != null) {
@@ -39,7 +39,7 @@ class FakeRomImporter(private val context: Context) {
                         imported++
                     }
                     processed++
-                    report(file.uri.toString())
+                    report("$systemPath/$name")
                     continue
                 }
                 runCatching {
