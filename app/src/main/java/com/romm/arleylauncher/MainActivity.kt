@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
                 importing = false
                 importMessage = "$count juegos importados o actualizados"
                 refresh++
+                if (count > 0) startArtworkSearch()
             }
         }
     }
