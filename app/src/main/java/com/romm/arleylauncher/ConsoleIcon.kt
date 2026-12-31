@@ -47,8 +47,8 @@ private val consoleIconAliases = mapOf(
 fun ConsoleIcon(system: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val key = system.trim().lowercase().replace('_', ' ').replace('-', ' ')
-    val fileName = consoleIconAliases[key] ?: consoleIconAliases.entries
-        .firstOrNull { key.contains(it.key) }?.value
+    val fileName = consoleIconAliases[key] ?: consoleIconAliases.entries.sortedByDescending { it.key.length }
+        .firstOrNull { key.contains(it.key.replace('-', ' ')) }?.value
     val bitmap = remember(fileName) {
         fileName?.let { name ->
             runCatching {
