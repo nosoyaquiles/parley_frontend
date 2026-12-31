@@ -49,16 +49,19 @@ class MainActivity : ComponentActivity() {
         importing = true
         importProgress = 0f
         importStatus = "Preparando archivos…"
+        importCurrentPath = "Escaneando carpeta"
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
             val count = FakeRomImporter(this@MainActivity).importTree(uri, dao) { progress ->
                 runOnUiThread {
                     importProgress = progress.processed.toFloat() / progress.total.coerceAtLeast(1)
-                    importStatus = "Revisados ${progress.processed} de ${progress.total} · ${progress.imported} Fake ROMs"
+                    importStatus = "Revisados ${progress.processed}/${progress.total} · ${progress.imported} agregadas"
+                    importCurrentPath = progress.currentPath
                 }
             }
             runOnUiThread {
                 importing = false
-                importMessage = "$count juegos importados o actualizados"
+                importMessage = "Importación terminada: $count Fake ROMs agregadas o actualizadas"
+                importCurrentPath = ""
                 refresh++
                 if (count > 0) startArtworkSearch()
             }
@@ -200,38 +203,9 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text(importMessage, color = Color.Gray, fontSize = 11.sp)
+                    Text(if (importing) "$importStatus · $importCurrentPath" else importMessage, color = if (importing) Accent else Color.Gray, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
-                if (importing) {
-                    AlertDialog(
-                        onDismissRequest = { },
-                        title = { Text("Importando Fake ROMs") },
-                        text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                LinearProgressIndicator(
-                                    progress = { importProgress.coerceIn(0f, 1f) },
-                                    modifier = Modifier.fillMaxWidth().height(10.dp)
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(importStatus, color = Color.Gray, fontSize = 12.sp)
-                                    Text(
-                                        "${(importProgress.coerceIn(0f, 1f) * 100).toInt()}%",
-                                        color = Accent,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                                Text("Se recorren también las subcarpetas y los archivos ZIP.", fontSize = 12.sp)
-                            }
-                        },
-                        confirmButton = {}
-                    )
-                }
 
                 if (mediaSearching) {
                     AlertDialog(
