@@ -67,8 +67,8 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = Panel)) {
                 Row(Modifier.fillMaxSize().background(Bg)) {
                     Column(Modifier.width(190.dp).fillMaxHeight().background(Color(0xFF151A21)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("ARLEY", color = Accent, fontSize = 25.sp, fontWeight = FontWeight.Black)
-                        Text("LAUNCHER", color = Color.White, fontSize = 12.sp, letterSpacing = 3.sp)
+                        Text("PARLEY", color = Accent, fontSize = 25.sp, fontWeight = FontWeight.Black)
+                        Text("FRONTEND", color = Color.White, fontSize = 12.sp, letterSpacing = 3.sp)
                         Spacer(Modifier.height(20.dp))
                         listOf("Todos", "Favoritos", "Recientes").forEach { item ->
                             Text(item, color = if (tab == item) Accent else Color.LightGray,
