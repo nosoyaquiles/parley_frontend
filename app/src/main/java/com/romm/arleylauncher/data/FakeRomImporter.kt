@@ -10,8 +10,9 @@ import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
 /**
- * Imports text-based Fake ROMs recursively. ZIP archives are read in place;
- * they are never extracted to or managed by Parley.
+ * Imports text-based Fake ROMs recursively. Files ending in .zip may either
+ * be Fake ROM text files containing a download URL or real ZIP archives
+ * containing Fake ROM text files. Archives are read in place.
  */
 class FakeRomImporter(private val context: Context) {
     data class Progress(val processed: Int, val total: Int, val imported: Int)
@@ -25,10 +26,15 @@ class FakeRomImporter(private val context: Context) {
         val files = mutableListOf<Pair<DocumentFile, String>>()
         collectFiles(root, "", files)
 
-        val zipEntryCounts = files.filter { it.first.name.orEmpty().endsWith(".zip", true) }
-            .sumOf { countZipEntries(it.first) }
+        // A .zip file whose contents start with a URL is a Fake ROM text file,
+        // not an archive. Count it as one item in the progress indicator.
+        val zipFiles = files.filter { it.first.name.orEmpty().endsWith(".zip", true) }
+        val fakeRomZipFiles = zipFiles.filter { readFakeRomText(it.first) != null }
+        val actualArchives = zipFiles - fakeRomZipFiles.toSet()
+        val zipEntryCounts = actualArchives.sumOf { countZipEntries(it.first) }
         val normalFileCount = files.count { !it.first.name.orEmpty().endsWith(".zip", true) }
-        val total = (normalFileCount + zipEntryCounts).coerceAtLeast(1)
+        val total = (normalFileCount + fakeRomZipFiles.size + zipEntryCounts).coerceAtLeast(1)
+
         var processed = 0
         var imported = 0
         val found = linkedMapOf<String, Game>()
@@ -37,7 +43,23 @@ class FakeRomImporter(private val context: Context) {
 
         for ((file, systemPath) in files) {
             val name = file.name ?: continue
+            val system = systemPath.ifBlank { "Unknown system" }
+
             if (name.endsWith(".zip", true)) {
+                // First check whether this is actually a text-based Fake ROM
+                // with a .zip extension. The emulator expects this URL file.
+                val fakeRomText = readFakeRomText(file)
+                if (fakeRomText != null) {
+                    parseFakeRom(name, fakeRomText, system, file.uri.toString())?.let {
+                        found[it.stableId] = it
+                        imported++
+                    }
+                    processed++
+                    report()
+                    continue
+                }
+
+                // Otherwise treat it as a real ZIP archive containing Fake ROM files.
                 runCatching {
                     context.contentResolver.openInputStream(file.uri)?.use { input ->
                         ZipInputStream(input).use { zip ->
@@ -45,13 +67,21 @@ class FakeRomImporter(private val context: Context) {
                                 val entry = zip.nextEntry ?: break
                                 if (!entry.isDirectory) {
                                     val entryName = entry.name.substringAfterLast('/')
-                                    val system = systemPath.ifBlank {
+                                    val entrySystem = systemPath.ifBlank {
                                         entry.name.substringBeforeLast('/', "").substringBefore('/')
                                     }.ifBlank { "Unknown system" }
                                     val bytes = ByteArrayOutputStream()
                                     zip.copyTo(bytes)
-                                    parseFakeRom(entryName, bytes.toByteArray().toString(Charsets.UTF_8), system, cacheFakeRom(entryName, bytes.toByteArray()))
-                                        ?.let { found[it.stableId] = it; imported++ }
+                                    val contentBytes = bytes.toByteArray()
+                                    parseFakeRom(
+                                        entryName,
+                                        contentBytes.toString(Charsets.UTF_8),
+                                        entrySystem,
+                                        cacheFakeRom(entryName, contentBytes)
+                                    )?.let {
+                                        found[it.stableId] = it
+                                        imported++
+                                    }
                                 }
                                 processed++
                                 report()
@@ -61,11 +91,8 @@ class FakeRomImporter(private val context: Context) {
                     }
                 }
             } else {
-                val text = runCatching {
-                    context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                }.getOrNull()
+                val text = readFakeRomText(file, requireUrl = false)
                 if (text != null) {
-                    val system = systemPath.ifBlank { "Unknown system" }
                     parseFakeRom(name, text, system, file.uri.toString())?.let {
                         found[it.stableId] = it
                         imported++
@@ -99,6 +126,22 @@ class FakeRomImporter(private val context: Context) {
         }
     }
 
+    /**
+     * Returns text when the file begins with an HTTP(S) URL. A .zip suffix
+     * does not imply that the file is a real ZIP archive in this collection.
+     */
+    private fun readFakeRomText(file: DocumentFile, requireUrl: Boolean = true): String? = runCatching {
+        context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use {
+            val text = it.readText()
+            val firstLine = text.lineSequence().firstOrNull()?.trim()?.removePrefix("\uFEFF").orEmpty()
+            if (!requireUrl || firstLine.startsWith("https://", true) || firstLine.startsWith("http://", true)) {
+                text
+            } else {
+                null
+            }
+        }
+    }.getOrNull()
+
     private fun countZipEntries(file: DocumentFile): Int = runCatching {
         context.contentResolver.openInputStream(file.uri)?.use { input ->
             ZipInputStream(input).use { zip ->
@@ -122,8 +165,8 @@ class FakeRomImporter(private val context: Context) {
     }
 
     private fun parseFakeRom(name: String, content: String, system: String, sourceUri: String): Game? {
-        val url = content.lineSequence().firstOrNull()?.trim().orEmpty()
-        if (!url.startsWith("https://") && !url.startsWith("http://")) return null
+        val url = content.lineSequence().firstOrNull()?.trim()?.removePrefix("\uFEFF").orEmpty()
+        if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) return null
         val extension = name.substringAfterLast('.', "").lowercase()
         if (extension.isBlank()) return null
         val title = name.substringBeforeLast('.', name).replace('_', ' ').trim()
