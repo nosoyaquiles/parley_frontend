@@ -276,8 +276,11 @@ private fun ConsoleCard(name: String, count: Int, isFavorites: Boolean, onClick:
                 .background(if (isFavorites) Color(0xFF382333) else Color(0xFF273343), RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Text(if (isFavorites) "♥" else name.take(8).uppercase(), color = if (isFavorites) Color(0xFFFF7894) else Accent,
-                fontSize = if (isFavorites) 42.sp else 22.sp, fontWeight = FontWeight.Black, maxLines = 1)
+            if (isFavorites) {
+                Text("♥", color = Color(0xFFFF7894), fontSize = 42.sp, fontWeight = FontWeight.Black)
+            } else {
+                ConsoleIcon(system = name, modifier = Modifier.size(88.dp))
+            }
         }
         Spacer(Modifier.height(9.dp))
         Text(name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
