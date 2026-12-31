@@ -3,6 +3,7 @@ package com.romm.arleylauncher
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -14,15 +15,15 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.room.Room
+import coil.compose.AsyncImage
 import com.romm.arleylauncher.data.*
 import com.romm.arleylauncher.launch.ArleyBypassLauncher
 import kotlinx.coroutines.launch
@@ -30,85 +31,211 @@ import kotlinx.coroutines.launch
 private val Bg = Color(0xFF101318)
 private val Panel = Color(0xFF1B222C)
 private val Accent = Color(0xFF66C0F4)
+private const val FAVORITES_SYSTEM = "★ Favoritos"
 
 class MainActivity : ComponentActivity() {
     private lateinit var dao: GameDao
+
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         uri?.let {
             contentResolver.takePersistableUriPermission(it, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             lifecycleScopeImport(it)
         }
     }
+
     private fun lifecycleScopeImport(uri: Uri) {
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             val count = FakeRomImporter(this@MainActivity).importTree(uri, dao)
-            runOnUiThread { importMessage = "$count juegos importados"; refresh++ }
+            runOnUiThread {
+                importMessage = "$count juegos importados o actualizados"
+                refresh++
+            }
         }
     }
-    private var importMessage by mutableStateOf("Selecciona la carpeta principal de Fake ROMs")
+
+    private var importMessage by mutableStateOf("Tu colección, organizada por consola")
     private var refresh by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         dao = Room.databaseBuilder(applicationContext, LauncherDatabase::class.java, "arley-launcher.db").build().games()
+
         setContent {
             val scope = rememberCoroutineScope()
+            var systems by remember { mutableStateOf(emptyList<String>()) }
             var games by remember { mutableStateOf(emptyList<Game>()) }
+            var counts by remember { mutableStateOf(emptyMap<String, Int>()) }
+            var favoritesCount by remember { mutableIntStateOf(0) }
             var query by remember { mutableStateOf("") }
-            var selected by remember { mutableStateOf<Game?>(null) }
-            var tab by remember { mutableStateOf("Todos") }
-            LaunchedEffect(refresh, query, tab) {
-                games = when (tab) {
-                    "Favoritos" -> dao.favorites()
-                    "Recientes" -> dao.recent()
-                    else -> if (query.isBlank()) dao.all() else dao.search(query)
+            var selectedSystem by remember { mutableStateOf<String?>(null) }
+            var selectedGame by remember { mutableStateOf<Game?>(null) }
+
+            BackHandler(enabled = selectedSystem != null) { selectedSystem = null }
+
+            LaunchedEffect(refresh, selectedSystem, query) {
+                systems = dao.systems()
+                counts = systems.associateWith { dao.countForSystem(it) }
+                favoritesCount = dao.favorites().size
+                games = when {
+                    query.isNotBlank() -> dao.search(query).let { results ->
+                        when (selectedSystem) {
+                            null -> results
+                            FAVORITES_SYSTEM -> results.filter { it.isFavorite }
+                            else -> results.filter { it.system == selectedSystem }
+                        }
+                    }
+                    selectedSystem == FAVORITES_SYSTEM -> dao.favorites()
+                    selectedSystem != null -> dao.bySystem(selectedSystem!!)
+                    else -> emptyList()
                 }
             }
+
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = Panel)) {
-                Row(Modifier.fillMaxSize().background(Bg)) {
-                    Column(Modifier.width(190.dp).fillMaxHeight().background(Color(0xFF151A21)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("PARLEY", color = Accent, fontSize = 25.sp, fontWeight = FontWeight.Black)
-                        Text("FRONTEND", color = Color.White, fontSize = 12.sp, letterSpacing = 3.sp)
-                        Spacer(Modifier.height(20.dp))
-                        listOf("Todos", "Favoritos", "Recientes").forEach { item ->
-                            Text(item, color = if (tab == item) Accent else Color.LightGray,
-                                modifier = Modifier.fillMaxWidth().clickable { tab = item }.background(if (tab == item) Panel else Color.Transparent, RoundedCornerShape(8.dp)).padding(12.dp), fontWeight = FontWeight.SemiBold)
+                Column(Modifier.fillMaxSize().background(Bg).padding(horizontal = 18.dp, vertical = 16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        if (selectedSystem != null) {
+                            TextButton(onClick = { selectedSystem = null }) { Text("‹  CONSOLAS", color = Accent) }
+                            Spacer(Modifier.width(8.dp))
                         }
-                        Spacer(Modifier.weight(1f))
-                        Button(onClick = { pickFolder.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("Importar carpeta") }
+                        Column(Modifier.weight(1f)) {
+                            Text("PARLEY FRONTEND", color = Accent, fontSize = 23.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                            Text(if (selectedSystem == null) "Selecciona una consola" else selectedSystem!!, color = Color.White, fontSize = 13.sp)
+                        }
+                        TextButton(onClick = { pickFolder.launch(null) }) { Text("IMPORTAR", color = Accent) }
                     }
-                    Column(Modifier.fillMaxSize().padding(22.dp)) {
-                        Text("Biblioteca", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                        Text(importMessage, color = Color.Gray, fontSize = 12.sp)
-                        Spacer(Modifier.height(14.dp))
-                        OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Buscar juegos o consolas") }, singleLine = true)
-                        Spacer(Modifier.height(16.dp))
-                        LazyVerticalGrid(columns = GridCells.Adaptive(minSize = 155.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(games, key = { it.id }) { game ->
-                                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp)).clickable { selected = game }.padding(14.dp)) {
-                                    Box(Modifier.fillMaxWidth().height(105.dp).background(Color(0xFF273343), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
-                                        Text(game.system.take(14), color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                    Spacer(Modifier.height(9.dp))
-                                    Text(game.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2)
-                                    Text(game.system, color = Color.Gray, fontSize = 11.sp)
+
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text(if (selectedSystem == null) "Buscar en toda la colección" else "Buscar en esta biblioteca") },
+                        singleLine = true
+                    )
+                    Spacer(Modifier.height(14.dp))
+
+                    if (selectedSystem == null && query.isBlank()) {
+                        Text("TUS CONSOLAS", color = Color.LightGray, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                        Spacer(Modifier.height(10.dp))
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 145.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            item(key = "favorites") {
+                                ConsoleCard("Favoritos", favoritesCount, true) { selectedSystem = FAVORITES_SYSTEM }
+                            }
+                            items(systems, key = { it }) { system ->
+                                ConsoleCard(system, counts[system] ?: 0, false) { selectedSystem = system }
+                            }
+                        }
+                    } else {
+                        Text(
+                            if (selectedSystem == null) "RESULTADOS DE BÚSQUEDA" else "JUEGOS",
+                            color = Color.LightGray, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        if (games.isEmpty()) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("No hay juegos para mostrar. Importa tu carpeta de Fake ROMs.", color = Color.Gray)
+                            }
+                        } else {
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 135.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(games, key = { it.id }) { game ->
+                                    GameCard(game) { selectedGame = game }
                                 }
                             }
                         }
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text(importMessage, color = Color.Gray, fontSize = 11.sp)
                 }
-                selected?.let { game ->
-                    AlertDialog(onDismissRequest = { selected = null }, title = { Text(game.title) },
+
+                selectedGame?.let { game ->
+                    AlertDialog(
+                        onDismissRequest = { selectedGame = null },
+                        title = { Text(game.title) },
                         text = { Text("${game.system}\n\nLa Fake ROM se entregará a ArleyBypass. La integración directa debe verificarse en el dispositivo.") },
-                        confirmButton = { TextButton(onClick = {
-                            val result = ArleyBypassLauncher(this@MainActivity).launch(game)
-                            if (result.isSuccess) scope.launch { dao.markPlayed(game.id, System.currentTimeMillis()); refresh++ }
-                            else importMessage = "No se pudo abrir ArleyBypass: ${result.exceptionOrNull()?.message}"
-                            selected = null
-                        }) { Text("JUGAR") } },
-                        dismissButton = { Row { TextButton(onClick = { scope.launch { dao.setFavorite(game.id, !game.isFavorite); refresh++ } }) { Text(if (game.isFavorite) "Quitar favorito" else "Favorito") }; TextButton(onClick = { selected = null }) { Text("Cerrar") } } })
+                        confirmButton = {
+                            TextButton(onClick = {
+                                val result = ArleyBypassLauncher(this@MainActivity).launch(game)
+                                if (result.isSuccess) {
+                                    scope.launch { dao.markPlayed(game.id, System.currentTimeMillis()); refresh++ }
+                                } else {
+                                    importMessage = "No se pudo abrir ArleyBypass: ${result.exceptionOrNull()?.message}"
+                                }
+                                selectedGame = null
+                            }) { Text("JUGAR") }
+                        },
+                        dismissButton = {
+                            Row {
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        dao.setFavorite(game.id, !game.isFavorite)
+                                        refresh++
+                                    }
+                                    selectedGame = game.copy(isFavorite = !game.isFavorite)
+                                }) { Text(if (game.isFavorite) "Quitar favorito" else "Favorito") }
+                                TextButton(onClick = { selectedGame = null }) { Text("Cerrar") }
+                            }
+                        }
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ConsoleCard(name: String, count: Int, isFavorites: Boolean, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick).padding(12.dp)
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth().height(105.dp)
+                .background(if (isFavorites) Color(0xFF382333) else Color(0xFF273343), RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(if (isFavorites) "♥" else name.take(8).uppercase(), color = if (isFavorites) Color(0xFFFF7894) else Accent,
+                fontSize = if (isFavorites) 42.sp else 22.sp, fontWeight = FontWeight.Black, maxLines = 1)
+        }
+        Spacer(Modifier.height(9.dp))
+        Text(name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("$count juegos", color = Color.Gray, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun GameCard(game: Game, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick).padding(9.dp)
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth().height(155.dp)
+                .background(Color(0xFF273343), RoundedCornerShape(6.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (!game.artworkUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = game.artworkUrl,
+                    contentDescription = "Carátula de ${game.title}",
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text(game.title.take(2).uppercase(), color = Accent, fontSize = 30.sp, fontWeight = FontWeight.Black)
+            }
+            if (game.isFavorite) {
+                Text("♥", color = Color(0xFFFF7894), modifier = Modifier.align(Alignment.TopEnd).padding(7.dp), fontSize = 18.sp)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(game.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(game.system, color = Color.Gray, fontSize = 10.sp, maxLines = 1)
     }
 }
