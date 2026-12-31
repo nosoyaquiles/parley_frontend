@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.romm.arleylauncher.data.Game
@@ -21,6 +22,7 @@ fun GitHubJsonlPicker(
     onImported: (List<Game>) -> Unit,
     onClose: () -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var repositoryUrl by remember { mutableStateOf("") }
     var repository by remember { mutableStateOf<GitHubJsonlImporter.Repository?>(null) }
@@ -75,8 +77,19 @@ fun GitHubJsonlPicker(
                     scope.launch {
                         runCatching {
                             withContext(Dispatchers.IO) {
-                                val importer = GitHubJsonlImporterPlaceholder
+                                val importer = GitHubJsonlImporter(context)
+                                val repo = importer.parseRepository(repositoryUrl)
+                                repo to importer.listJsonlFiles(repo)
                             }
+                        }.onSuccess { result ->
+                            repository = result.first
+                            files = result.second
+                            selected = files.map { it.path }.toSet()
+                            loading = false
+                            if (files.isEmpty()) error = "No se encontraron archivos .jsonl en el repositorio."
+                        }.onFailure { failure ->
+                            loading = false
+                            error = failure.message ?: "No se pudo consultar GitHub."
                         }
                     }
                 }) { Text("BUSCAR JSONL") }
@@ -90,8 +103,16 @@ fun GitHubJsonlPicker(
                     scope.launch {
                         runCatching {
                             withContext(Dispatchers.IO) {
-                                GitHubJsonlImporterHolder
+                                GitHubJsonlImporter(context).importFiles(repo, chosen) { progress ->
+                                    onProgress(progress.currentFile, progress.processed, progress.total, progress.imported)
+                                }
                             }
+                        }.onSuccess { games ->
+                            loading = false
+                            onImported(games)
+                        }.onFailure { failure ->
+                            loading = false
+                            error = failure.message ?: "Error al importar los JSONL."
                         }
                     }
                 }) { Text("IMPORTAR ${selected.size}") }
