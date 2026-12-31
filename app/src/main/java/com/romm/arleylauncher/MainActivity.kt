@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
     private var importing by mutableStateOf(false)
     private var importProgress by mutableFloatStateOf(0f)
     private var importStatus by mutableStateOf("")
+    private var importCurrentPath by mutableStateOf("")
     private var importMessage by mutableStateOf("Tu colección, organizada por consola")
     private var mediaSearching by mutableStateOf(false)
     private var mediaProgress by mutableFloatStateOf(0f)
