@@ -89,7 +89,7 @@ class MediaArtworkResolver {
 
     fun resolve(system: String, title: String): String? {
         val normalizedSystem = system.trim().lowercase(Locale.ROOT)
-        val folder = folders[normalizedSystem] ?: folders.entries
+        val folder = folders[normalizedSystem] ?: folders.entries.sortedByDescending { it.key.length }
             .firstOrNull { normalizedSystem.contains(it.key) }?.value ?: return null
         val encodedFolder = encode(folder)
         for (candidateTitle in titleCandidates(title)) {
