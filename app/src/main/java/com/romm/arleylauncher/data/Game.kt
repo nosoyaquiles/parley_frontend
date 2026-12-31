@@ -47,6 +47,9 @@ interface GameDao {
 
     @Query("SELECT * FROM games WHERE lastPlayed > 0 ORDER BY lastPlayed DESC")
     suspend fun recent(): List<Game>
+
+    @Query("UPDATE games SET artworkUrl = :url WHERE id = :id")
+    suspend fun updateArtwork(id: Long, url: String?)
 }
 
 @Database(entities = [Game::class], version = 1, exportSchema = true)
