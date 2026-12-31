@@ -3,7 +3,9 @@ package com.romm.arleylauncher.data
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
-import androidx.core.content.FileProvider\nimport java.io.File\nimport java.io.ByteArrayOutputStream
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
@@ -25,7 +27,8 @@ class FakeRomImporter(private val context: Context) {
 
         val zipEntryCounts = files.filter { it.first.name.orEmpty().endsWith(".zip", true) }
             .sumOf { countZipEntries(it.first) }
-        val normalFileCount = files.count { !it.first.name.orEmpty().endsWith(".zip", true) }\n        val total = (normalFileCount + zipEntryCounts).coerceAtLeast(1)
+        val normalFileCount = files.count { !it.first.name.orEmpty().endsWith(".zip", true) }
+        val total = (normalFileCount + zipEntryCounts).coerceAtLeast(1)
         var processed = 0
         var imported = 0
         val found = linkedMapOf<String, Game>()
@@ -47,7 +50,7 @@ class FakeRomImporter(private val context: Context) {
                                     }.ifBlank { "Unknown system" }
                                     val bytes = ByteArrayOutputStream()
                                     zip.copyTo(bytes)
-                                    parseFakeRom(entryName, bytes.toByteArray().toString(Charsets.UTF_8), system, file.uri.toString())
+                                    parseFakeRom(entryName, bytes.toByteArray().toString(Charsets.UTF_8), system, cacheFakeRom(entryName, bytes.toByteArray()))
                                         ?.let { found[it.stableId] = it; imported++ }
                                 }
                                 processed++
