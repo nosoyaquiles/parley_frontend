@@ -1,4 +1,4 @@
-# Arley Launcher — prototype 0.1.0
+# Parley Frontend — prototype 0.1.0
 
 Android app prototype for a Steam Big Picture-inspired local Fake ROM library.
 
@@ -19,5 +19,5 @@ Automatic artwork lookup is not wired in this first source snapshot. The `artwor
 ## Build
 Requires Android Studio with JDK 17+, Android SDK 35, and Gradle 8.9+ (Android Gradle Plugin 8.7.3). Open this directory in Android Studio and let it sync. Build > Build Bundle(s) / APK(s) > Build APK(s).
 
-Application ID: `com.romm.arleylauncher`
-Minimum Android: API 26 (Android 8.0); tested target includes Android 11 and later by design, but this prototype has not yet been device-tested.
+Application ID: `com.romm.arleylauncher` (kept stable to avoid changing the installed app identity).
+Minimum Android: API 26 (Android 8.0); designed to include Android 11 and later, but this prototype has not yet been device-tested.
