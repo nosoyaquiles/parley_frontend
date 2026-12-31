@@ -74,7 +74,7 @@ class GitHubJsonlImporter(private val context: Context) {
 
     private fun parseEntry(line: String, source: JsonlFile): Game? {
         if (line.isBlank()) return null
-        val json = JSONObject(line.replace("\\\\:", ":"))
+        val json = JSONObject(line.replace("\\:", ":"))
         if (json.optString("type") != "file") return null
         val urls = json.optJSONArray("urls") ?: return null
         if (urls.length() == 0) return null
