@@ -175,6 +175,7 @@ class MainActivity : ComponentActivity() {
                         Text("TUS CONSOLAS", color = Color.LightGray, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                         Spacer(Modifier.height(10.dp))
                         LazyVerticalGrid(
+                            modifier = Modifier.weight(1f),
                             columns = GridCells.Adaptive(minSize = 145.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -191,11 +192,12 @@ class MainActivity : ComponentActivity() {
                         )
                         Spacer(Modifier.height(10.dp))
                         if (games.isEmpty()) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 Text("No hay juegos para mostrar. Importa tu carpeta de Fake ROMs.", color = Color.Gray)
                             }
                         } else {
                             LazyVerticalGrid(
+                                modifier = Modifier.weight(1f),
                                 columns = GridCells.Adaptive(minSize = 135.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
