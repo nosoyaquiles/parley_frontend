@@ -11,10 +11,7 @@ import java.security.MessageDigest
 class GitHubJsonlImporter(private val context: Context) {
     data class JsonlFile(val path: String, val name: String)
     data class Progress(val currentFile: String, val processed: Int, val total: Int, val imported: Int)
-
-    data class Repository(val owner: String, val name: String, val branch: String) {
-        val fullName: String get() = "$owner/$name"
-    }
+    data class Repository(val owner: String, val name: String, var branch: String = "main")
 
     fun parseRepository(input: String): Repository {
         val clean = input.trim().removeSuffix(".git").trimEnd('/')
@@ -22,14 +19,14 @@ class GitHubJsonlImporter(private val context: Context) {
         require(uri.host.equals("github.com", true)) { "El enlace debe ser de github.com" }
         val parts = uri.path.trim('/').split('/')
         require(parts.size >= 2) { "Usa un enlace como https://github.com/usuario/repositorio" }
-        return Repository(parts[0], parts[1], "main")
+        return Repository(parts[0], parts[1])
     }
 
     fun listJsonlFiles(repo: Repository): List<JsonlFile> {
         val metadata = getJson("https://api.github.com/repos/${repo.owner}/${repo.name}")
-        val branch = metadata.optString("default_branch").ifBlank { repo.branch }
-        val tree = getJson("https://api.github.com/repos/${repo.owner}/${repo.name}/git/trees/$branch?recursive=1")
-        if (tree.optBoolean("truncated")) throw IllegalStateException("GitHub truncó el listado del repositorio; prueba con un repositorio más pequeño.")
+        repo.branch = metadata.optString("default_branch").ifBlank { repo.branch }
+        val tree = getJson("https://api.github.com/repos/${repo.owner}/${repo.name}/git/trees/${repo.branch}?recursive=1")
+        if (tree.optBoolean("truncated")) throw IllegalStateException("GitHub truncó el listado del repositorio; prueba con uno más pequeño.")
         val entries = tree.optJSONArray("tree") ?: throw IllegalStateException("GitHub no devolvió el listado de archivos.")
         val result = mutableListOf<JsonlFile>()
         for (i in 0 until entries.length()) {
@@ -42,11 +39,7 @@ class GitHubJsonlImporter(private val context: Context) {
         return result.sortedBy { it.path.lowercase() }
     }
 
-    fun importFiles(
-        repo: Repository,
-        selected: List<JsonlFile>,
-        onProgress: (Progress) -> Unit
-    ): Int {
+    fun importFiles(repo: Repository, selected: List<JsonlFile>, onProgress: (Progress) -> Unit): List<Game> {
         var processed = 0
         var imported = 0
         val games = linkedMapOf<String, Game>()
@@ -59,11 +52,13 @@ class GitHubJsonlImporter(private val context: Context) {
             connection.readTimeout = 30000
             connection.setRequestProperty("User-Agent", "Parley-Frontend")
             try {
+                val code = connection.responseCode
+                if (code !in 200..299) throw IllegalStateException("No se pudo leer ${file.path} (HTTP $code)")
                 connection.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
                     lines.forEach { line ->
-                        val parsed = runCatching { parseEntry(line, file) }.getOrNull()
-                        if (parsed != null) {
-                            games[parsed.stableId] = parsed
+                        val game = runCatching { parseEntry(line, file) }.getOrNull()
+                        if (game != null) {
+                            games[game.stableId] = game
                             imported++
                         }
                     }
@@ -74,14 +69,8 @@ class GitHubJsonlImporter(private val context: Context) {
             processed++
             onProgress(Progress(file.path, processed, selected.size, imported))
         }
-        // Chunked inserts avoid oversized Room statements for large lists.
-        games.values.toList().chunked(300).forEach { /* inserted by caller */ }
-        pendingGames = games.values.toList()
-        return imported
+        return games.values.toList()
     }
-
-    @Volatile private var pendingGames: List<Game> = emptyList()
-    fun takeImportedGames(): List<Game> = pendingGames.also { pendingGames = emptyList() }
 
     private fun parseEntry(line: String, source: JsonlFile): Game? {
         if (line.isBlank()) return null
@@ -93,6 +82,7 @@ class GitHubJsonlImporter(private val context: Context) {
             .replace("\\:", ":").trim()
         if (!downloadUrl.startsWith("http://") && !downloadUrl.startsWith("https://")) return null
 
+        // Keep the URL's raw/percent-encoded final path segment as the Fake ROM filename.
         val rawFilename = runCatching { URL(downloadUrl).toURI().rawPath.substringAfterLast('/') }.getOrNull()
             ?.takeIf { it.isNotBlank() } ?: json.optString("p").substringAfterLast('/')
         if (rawFilename.isBlank()) return null
@@ -110,14 +100,8 @@ class GitHubJsonlImporter(private val context: Context) {
         val stableId = MessageDigest.getInstance("SHA-256")
             .digest("$system|$safeFilename".lowercase().toByteArray())
             .joinToString("") { "%02x".format(it) }
-        return Game(
-            stableId = stableId,
-            title = title,
-            system = system,
-            extension = extension,
-            fakeRomUri = uri,
-            downloadUrl = downloadUrl
-        )
+        return Game(stableId = stableId, title = title, system = system, extension = extension,
+            fakeRomUri = uri, downloadUrl = downloadUrl)
     }
 
     private fun getJson(address: String): JSONObject {
