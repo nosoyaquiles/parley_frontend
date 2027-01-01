@@ -82,23 +82,29 @@ class GitHubJsonlImporter(private val context: Context) {
             .replace("\\:", ":").trim()
         if (!downloadUrl.startsWith("http://") && !downloadUrl.startsWith("https://")) return null
 
-        // Keep the URL's raw/percent-encoded final path segment as the Fake ROM filename.
-        val rawFilename = runCatching { URL(downloadUrl).toURI().rawPath.substringAfterLast('/') }.getOrNull()
-            ?.takeIf { it.isNotBlank() } ?: json.optString("p").substringAfterLast('/')
-        if (rawFilename.isBlank()) return null
-        val safeFilename = rawFilename.replace(Regex("[\\\\/\\u0000-\\u001F]"), "_")
-        val extension = safeFilename.substringAfterLast('.', "").lowercase()
+        // Preserve the complete encoded path after /download/, including nested folders.
+        val rawPath = runCatching { URL(downloadUrl).toURI().rawPath }.getOrNull().orEmpty()
+        val relativeDownloadPath = rawPath.substringAfter("/download/", "").takeIf { it.isNotBlank() }
+            ?: rawPath.substringAfterLast('/').takeIf { it.isNotBlank() } ?: return null
+        val safeRelativePath = relativeDownloadPath.split('/').joinToString("/") { segment ->
+            require(segment.isNotBlank() && segment != "." && segment != "..")
+            segment.replace(Regex("[\\\\\\u0000-\\u001F]"), "_")
+        }
+        val extension = safeRelativePath.substringAfterLast('.', "").lowercase()
         if (extension.isBlank()) return null
         val system = source.name.substringBeforeLast('.', source.name).ifBlank { "Unknown system" }
-        val title = json.optString("n").ifBlank {
-            safeFilename.substringBeforeLast('.', safeFilename).replace('_', ' ')
-        }
-        val directory = File(File(context.filesDir, "fake_roms"), system.replace(Regex("[^A-Za-z0-9._-]"), "_")).apply { mkdirs() }
-        val target = File(directory, safeFilename)
-        target.writeText(downloadUrl, Charsets.UTF_8)
+        val filename = safeRelativePath.substringAfterLast('/')
+        val title = json.optString("n").ifBlank { filename.substringBeforeLast('.').replace('_', ' ') }
+        val systemDirectory = File(File(context.filesDir, "fake_roms"), system.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+        val root = systemDirectory.canonicalFile
+        val target = File(systemDirectory, safeRelativePath).canonicalFile
+        require(target.path.startsWith(root.path + File.separator)) { "Ruta de Fake ROM no válida" }
+        target.parentFile?.mkdirs()
+        // Store the literal Markdown link expected by this Fake ROM format.
+        target.writeText("[$downloadUrl]($downloadUrl)", Charsets.UTF_8)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target).toString()
         val stableId = MessageDigest.getInstance("SHA-256")
-            .digest("$system|$safeFilename".lowercase().toByteArray())
+            .digest("$system|$safeRelativePath".lowercase().toByteArray())
             .joinToString("") { "%02x".format(it) }
         return Game(stableId = stableId, title = title, system = system, extension = extension,
             fakeRomUri = uri, downloadUrl = downloadUrl)
