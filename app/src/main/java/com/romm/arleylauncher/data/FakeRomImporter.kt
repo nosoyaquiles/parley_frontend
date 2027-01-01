@@ -98,11 +98,16 @@ class FakeRomImporter(private val context: Context) {
     private fun readFakeRomText(file: DocumentFile, requireUrl: Boolean = true): String? = runCatching {
         context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use {
             val text = it.readText()
-            val firstLine = text.lineSequence().firstOrNull()?.trim()?.removePrefix("\uFEFF").orEmpty()
-            if (!requireUrl || firstLine.startsWith("https://", true) || firstLine.startsWith("http://", true)) text else null
+            if (!requireUrl || extractDownloadUrl(text) != null) text else null
         }
     }.getOrNull()
 
+    private fun extractDownloadUrl(content: String): String? {
+        val firstLine = content.lineSequence().firstOrNull()?.trim()?.removePrefix("\uFEFF").orEmpty()
+        val markdown = Regex("^\\[(https?://[^\\]]+)\\]\\((https?://[^)]+)\\)$").matchEntire(firstLine)
+        val url = markdown?.groupValues?.get(2) ?: firstLine
+        return url.takeIf { it.startsWith("https://", true) || it.startsWith("http://", true) }
+    }
     private fun countZipEntries(file: DocumentFile): Int = runCatching {
         context.contentResolver.openInputStream(file.uri)?.use { input ->
             ZipInputStream(input).use { zip ->
@@ -126,8 +131,7 @@ class FakeRomImporter(private val context: Context) {
     }
 
     private fun parseFakeRom(name: String, content: String, system: String, sourceUri: String): Game? {
-        val url = content.lineSequence().firstOrNull()?.trim()?.removePrefix("\uFEFF").orEmpty()
-        if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) return null
+        val url = extractDownloadUrl(content) ?: return null
         val extension = name.substringAfterLast('.', "").lowercase()
         if (extension.isBlank()) return null
         val title = name.substringBeforeLast('.', name).replace('_', ' ').trim()
@@ -135,7 +139,6 @@ class FakeRomImporter(private val context: Context) {
         return Game(stableId = stableId, title = title, system = system, extension = extension,
             fakeRomUri = sourceUri, downloadUrl = url)
     }
-
     private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
 }
